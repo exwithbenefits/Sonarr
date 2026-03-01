@@ -1,8 +1,12 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
 using FluentValidation;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Common.Serializer;
 using NzbDrone.Core.DataAugmentation.Scene;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Datastore.Events;
@@ -107,26 +111,145 @@ namespace Sonarr.Api.V3.Series
 
         [HttpGet]
         [Produces("application/json")]
-        public List<SeriesResource> AllSeries(int? tvdbId, bool includeSeasonImages = false)
+        public async Task<IActionResult> AllSeries(int? tvdbId, bool includeSeasonImages = false)
         {
-            var seriesStats = _seriesStatisticsService.SeriesStatistics();
-            var seriesResources = new List<SeriesResource>();
-
             if (tvdbId.HasValue)
             {
+                var seriesResources = new List<SeriesResource>();
                 seriesResources.AddIfNotNull(_seriesService.FindByTvdbId(tvdbId.Value).ToResource(includeSeasonImages));
+
+                MapCoversToLocal(seriesResources.ToArray());
+
+                var seriesStats = seriesResources.Count > 0
+                    ? _seriesStatisticsService.SeriesStatistics(seriesResources.Select(s => s.Id).ToList()).ToDictionary(x => x.SeriesId)
+                    : new Dictionary<int, SeriesStatistics>();
+                LinkSeriesStatistics(seriesResources, seriesStats);
+                PopulateAlternateTitles(seriesResources);
+                seriesResources.ForEach(LinkRootFolderPath);
+
+                return new JsonResult(seriesResources);
             }
-            else
+
+            var syncIOFeature = HttpContext.Features.Get<IHttpBodyControlFeature>();
+            if (syncIOFeature != null)
             {
-                seriesResources.AddRange(_seriesService.GetAllSeries().Select(s => s.ToResource(includeSeasonImages)));
+                syncIOFeature.AllowSynchronousIO = true;
             }
 
-            MapCoversToLocal(seriesResources.ToArray());
-            LinkSeriesStatistics(seriesResources, seriesStats.ToDictionary(x => x.SeriesId));
-            PopulateAlternateTitles(seriesResources);
-            seriesResources.ForEach(LinkRootFolderPath);
+            Response.ContentType = "application/json";
+            Response.StatusCode = 200;
 
-            return seriesResources;
+            var jsonOptions = STJson.GetSerializerSettings();
+            jsonOptions.WriteIndented = false;
+
+            await using var writer = new Utf8JsonWriter(Response.Body, new JsonWriterOptions { Indented = false });
+            writer.WriteStartArray();
+
+            const int batchSize = 1000;
+            var page = 1;
+            var hasMore = true;
+
+            while (hasMore)
+            {
+                var pagingSpec = new PagingSpec<NzbDrone.Core.Tv.Series>
+                {
+                    Page = page,
+                    PageSize = batchSize,
+                    SortKey = "Series.id",
+                    SortDirection = SortDirection.Ascending
+                };
+
+                pagingSpec = _seriesService.Paged(pagingSpec);
+
+                var seriesIds = pagingSpec.Records.Select(s => s.Id).ToList();
+                var batchStats = _seriesStatisticsService.SeriesStatistics(seriesIds);
+                var sdict = batchStats.ToDictionary(x => x.SeriesId);
+
+                foreach (var series in pagingSpec.Records)
+                {
+                    var resource = series.ToResource(includeSeasonImages);
+                    _coverMapper.ConvertToLocalUrls(resource.Id, resource.Images);
+                    PopulateAlternateTitles(resource);
+                    LinkRootFolderPath(resource);
+
+                    if (sdict.TryGetValue(resource.Id, out var stats))
+                    {
+                        LinkSeriesStatistics(resource, stats);
+                    }
+
+                    JsonSerializer.Serialize(writer, resource, jsonOptions);
+                }
+
+                await writer.FlushAsync();
+                await Response.Body.FlushAsync();
+
+                hasMore = pagingSpec.Records.Count == batchSize;
+                page++;
+            }
+
+            writer.WriteEndArray();
+            await writer.FlushAsync();
+
+            return new EmptyResult();
+        }
+
+        [HttpGet("paged")]
+        [Produces("application/json")]
+        public PagingResource<SeriesResource> GetSeriesPaged(
+            [FromQuery] PagingRequestResource paging,
+            bool includeSeasonImages = false,
+            bool? monitored = null)
+        {
+            var pagingResource = new PagingResource<SeriesResource>(paging);
+            var pagingSpec = pagingResource.MapToPagingSpec<SeriesResource, NzbDrone.Core.Tv.Series>(
+                new HashSet<string>(global::System.StringComparer.OrdinalIgnoreCase)
+                {
+                    "sortTitle",
+                    "status",
+                    "network",
+                    "added",
+                    "Series.id"
+                },
+                "sortTitle",
+                SortDirection.Ascending);
+
+            if (monitored.HasValue)
+            {
+                pagingSpec.FilterExpressions.Add(v => v.Monitored == monitored.Value);
+            }
+
+            pagingSpec = _seriesService.Paged(pagingSpec);
+
+            var seriesIds = pagingSpec.Records.Select(s => s.Id).ToList();
+            var batchStats = _seriesStatisticsService.SeriesStatistics(seriesIds);
+            var sdict = batchStats.ToDictionary(x => x.SeriesId);
+
+            var records = new List<SeriesResource>(pagingSpec.Records.Count);
+
+            foreach (var series in pagingSpec.Records)
+            {
+                var resource = series.ToResource(includeSeasonImages);
+                _coverMapper.ConvertToLocalUrls(resource.Id, resource.Images);
+                PopulateAlternateTitles(resource);
+                LinkRootFolderPath(resource);
+
+                if (sdict.TryGetValue(resource.Id, out var stats))
+                {
+                    LinkSeriesStatistics(resource, stats);
+                }
+
+                records.Add(resource);
+            }
+
+            return new PagingResource<SeriesResource>
+            {
+                Page = pagingSpec.Page,
+                PageSize = pagingSpec.PageSize,
+                SortDirection = pagingSpec.SortDirection,
+                SortKey = pagingSpec.SortKey,
+                TotalRecords = pagingSpec.TotalRecords,
+                Records = records
+            };
         }
 
         [NonAction]

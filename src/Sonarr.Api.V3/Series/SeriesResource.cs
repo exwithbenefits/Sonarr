@@ -105,8 +105,12 @@ namespace Sonarr.Api.V3.Series
                        Network = model.Network,
                        AirTime = model.AirTime,
 
-                       // JsonClone
-                       Images = model.Images.JsonClone(),
+                       Images = model.Images.Select(i => new MediaCover
+                       {
+                           CoverType = i.CoverType,
+                           Url = i.Url,
+                           RemoteUrl = i.RemoteUrl
+                       }).ToList(),
 
                        Seasons = model.Seasons.ToResource(includeSeasonImages),
                        Year = model.Year,
