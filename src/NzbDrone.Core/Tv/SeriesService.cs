@@ -3,6 +3,7 @@ using System.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.AutoTagging;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Tv.Events;
@@ -33,6 +34,7 @@ namespace NzbDrone.Core.Tv
         bool SeriesPathExists(string folder);
         void RemoveAddOptions(Series series);
         bool UpdateTags(Series series);
+        PagingSpec<Series> Paged(PagingSpec<Series> pagingSpec);
     }
 
     public class SeriesService : ISeriesService
@@ -254,6 +256,11 @@ namespace NzbDrone.Core.Tv
             _eventAggregator.PublishEvent(new SeriesBulkEditedEvent(series));
 
             return series;
+        }
+
+        public PagingSpec<Series> Paged(PagingSpec<Series> pagingSpec)
+        {
+            return _seriesRepository.GetPaged(pagingSpec);
         }
 
         public bool SeriesPathExists(string folder)

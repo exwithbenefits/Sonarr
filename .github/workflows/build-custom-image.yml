@@ -1,0 +1,73 @@
+name: Build Custom Sonarr Image
+
+on:
+  push:
+    branches:
+      - perf/large-library-optimizations
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/sonarr-custom
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 6
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: Publish Sonarr (linux-musl-x64)
+        run: |
+          dotnet publish src/NzbDrone.Console/Sonarr.Console.csproj \
+            -c Release -f net6.0 -r linux-musl-x64 --self-contained true \
+            -o _publish \
+            /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false
+
+      - name: Publish Sonarr.Mono
+        run: |
+          dotnet publish src/NzbDrone.Mono/Sonarr.Mono.csproj \
+            -c Release -f net6.0 -r linux-musl-x64 --self-contained false \
+            -o _publish_mono \
+            /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false
+
+      - name: Copy Mono dependencies
+        run: |
+          cp _publish_mono/Sonarr.Mono.dll _publish/
+          cp _publish_mono/Sonarr.Mono.pdb _publish/ 2>/dev/null || true
+          cp _publish_mono/Mono.Posix.NETStandard.dll _publish/
+          cp _publish_mono/libMonoPosixHelper.so _publish/
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=
+            type=ref,event=branch
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

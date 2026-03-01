@@ -12,6 +12,7 @@ namespace NzbDrone.Core.SeriesStats
     {
         List<SeasonStatistics> SeriesStatistics();
         List<SeasonStatistics> SeriesStatistics(int seriesId);
+        List<SeasonStatistics> SeriesStatistics(List<int> seriesIds);
     }
 
     public class SeriesStatisticsRepository : ISeriesStatisticsRepository
@@ -39,6 +40,14 @@ namespace NzbDrone.Core.SeriesStats
 
             return MapResults(Query(EpisodesBuilder(time).Where<Episode>(x => x.SeriesId == seriesId), _selectEpisodesTemplate),
                 Query(EpisodeFilesBuilder().Where<EpisodeFile>(x => x.SeriesId == seriesId), _selectEpisodeFilesTemplate));
+        }
+
+        public List<SeasonStatistics> SeriesStatistics(List<int> seriesIds)
+        {
+            var time = DateTime.UtcNow;
+
+            return MapResults(Query(EpisodesBuilder(time).Where<Episode>(x => seriesIds.Contains(x.SeriesId)), _selectEpisodesTemplate),
+                Query(EpisodeFilesBuilder().Where<EpisodeFile>(x => seriesIds.Contains(x.SeriesId)), _selectEpisodeFilesTemplate));
         }
 
         private List<SeasonStatistics> MapResults(List<SeasonStatistics> episodesResult, List<SeasonStatistics> filesResult)

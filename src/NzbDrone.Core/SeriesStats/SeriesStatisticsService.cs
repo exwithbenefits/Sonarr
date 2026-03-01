@@ -7,6 +7,7 @@ namespace NzbDrone.Core.SeriesStats
     {
         List<SeriesStatistics> SeriesStatistics();
         SeriesStatistics SeriesStatistics(int seriesId);
+        List<SeriesStatistics> SeriesStatistics(List<int> seriesIds);
     }
 
     public class SeriesStatisticsService : ISeriesStatisticsService
@@ -35,6 +36,13 @@ namespace NzbDrone.Core.SeriesStats
             }
 
             return MapSeriesStatistics(stats);
+        }
+
+        public List<SeriesStatistics> SeriesStatistics(List<int> seriesIds)
+        {
+            var seasonStatistics = _seriesStatisticsRepository.SeriesStatistics(seriesIds);
+
+            return seasonStatistics.GroupBy(s => s.SeriesId).Select(s => MapSeriesStatistics(s.ToList())).ToList();
         }
 
         private SeriesStatistics MapSeriesStatistics(List<SeasonStatistics> seasonStatistics)
