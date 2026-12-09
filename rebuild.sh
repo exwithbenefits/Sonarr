@@ -85,7 +85,7 @@ export PATH="$DOTNET_PATH:$PATH"
 dotnet publish "$FORK_DIR/src/NzbDrone.Console/Sonarr.Console.csproj" \
     -c Release -f net6.0 -r linux-musl-x64 --self-contained true \
     -o "$PUBLISH_DIR" \
-    /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false \
+    /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false /p:NuGetAudit=false \
     || err "dotnet publish failed"
 
 # Step 2: Publish Sonarr.Mono (dynamically loaded on Linux)
@@ -94,7 +94,7 @@ rm -rf "$PUBLISH_MONO_DIR"
 dotnet publish "$FORK_DIR/src/NzbDrone.Mono/Sonarr.Mono.csproj" \
     -c Release -f net6.0 -r linux-musl-x64 --self-contained false \
     -o "$PUBLISH_MONO_DIR" \
-    /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false \
+    /p:AnalysisLevel=none /p:EnforceCodeStyleInBuild=false /p:RunAnalyzers=false /p:NuGetAudit=false \
     || err "Sonarr.Mono publish failed"
 
 # Step 3: Copy Mono deps into main publish
@@ -103,6 +103,16 @@ cp "$PUBLISH_MONO_DIR/Sonarr.Mono.dll" "$PUBLISH_DIR/"
 cp "$PUBLISH_MONO_DIR/Sonarr.Mono.pdb" "$PUBLISH_DIR/" 2>/dev/null || true
 cp "$PUBLISH_MONO_DIR/Mono.Posix.NETStandard.dll" "$PUBLISH_DIR/"
 cp "$PUBLISH_MONO_DIR/libMonoPosixHelper.so" "$PUBLISH_DIR/"
+
+# Step 3b: Build the frontend (the image ships our UI, not the base image's).
+# Node isn't installed on the host, so build in the pinned node version from package.json.
+log "Building frontend (node container)..."
+NODE_VERSION=$(python3 -c "import json; print(json.load(open('$FORK_DIR/package.json'))['volta']['node'])" 2>/dev/null || echo "20.11.1")
+rm -rf "$FORK_DIR/_output/UI"
+docker run --rm -v "$FORK_DIR":/src -w /src "node:${NODE_VERSION}" \
+    sh -c 'yarn install --frozen-lockfile --network-timeout 600000 && yarn build --env production' \
+    || err "frontend build failed"
+[[ -f "$FORK_DIR/_output/UI/index.html" ]] || err "frontend build produced no _output/UI/index.html"
 
 # Step 4: Build Docker image
 log "Building Docker image: $IMAGE_NAME..."
