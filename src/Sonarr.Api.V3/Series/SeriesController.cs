@@ -1,11 +1,16 @@
+using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using NLog;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Common.Instrumentation;
 using NzbDrone.Common.Serializer;
 using NzbDrone.Core.DataAugmentation.Scene;
 using NzbDrone.Core.Datastore;
@@ -48,6 +53,17 @@ namespace Sonarr.Api.V3.Series
         private readonly IMapCoversToLocal _coverMapper;
         private readonly IManageCommandQueue _commandQueueManager;
         private readonly IRootFolderService _rootFolderService;
+
+        // Large libraries: a scheduled Refresh Series run touches tens of thousands of series and used to push
+        // one SignalR message per series as it happened, several times per second for hours, which kept the
+        // browser busy re-processing its full series list. Updates are now collected and sent in batches,
+        // with repeated updates for the same series collapsed into one.
+        private const int BroadcastBatchDelayMs = 2000;
+        private static readonly Logger BroadcastLogger = NzbDroneLogger.GetLogger(typeof(SeriesController));
+        private readonly ConcurrentDictionary<int, byte> _pendingBroadcasts = new ();
+        private readonly object _broadcastTimerLock = new ();
+        private Timer _broadcastTimer;
+        private int _broadcastScheduled;
 
         public SeriesController(IBroadcastSignalRMessage signalRBroadcaster,
                             ISeriesService seriesService,
@@ -419,7 +435,7 @@ namespace Sonarr.Api.V3.Series
         [NonAction]
         public void Handle(EpisodeImportedEvent message)
         {
-            BroadcastResourceChange(ModelAction.Updated, message.ImportedEpisode.SeriesId);
+            QueueSeriesBroadcast(message.ImportedEpisode.SeriesId);
         }
 
         [NonAction]
@@ -430,13 +446,13 @@ namespace Sonarr.Api.V3.Series
                 return;
             }
 
-            BroadcastResourceChange(ModelAction.Updated, message.EpisodeFile.SeriesId);
+            QueueSeriesBroadcast(message.EpisodeFile.SeriesId);
         }
 
         [NonAction]
         public void Handle(SeriesUpdatedEvent message)
         {
-            BroadcastResourceChange(ModelAction.Updated, message.Series.Id);
+            QueueSeriesBroadcast(message.Series.Id);
         }
 
         [NonAction]
@@ -459,7 +475,7 @@ namespace Sonarr.Api.V3.Series
         [NonAction]
         public void Handle(SeriesRenamedEvent message)
         {
-            BroadcastResourceChange(ModelAction.Updated, message.Series.Id);
+            QueueSeriesBroadcast(message.Series.Id);
         }
 
         [NonAction]
@@ -476,7 +492,48 @@ namespace Sonarr.Api.V3.Series
         {
             if (message.Updated)
             {
-                BroadcastResourceChange(ModelAction.Updated, message.Series.Id);
+                QueueSeriesBroadcast(message.Series.Id);
+            }
+        }
+
+        private void QueueSeriesBroadcast(int seriesId)
+        {
+            _pendingBroadcasts.TryAdd(seriesId, 0);
+
+            if (Interlocked.CompareExchange(ref _broadcastScheduled, 1, 0) != 0)
+            {
+                return;
+            }
+
+            lock (_broadcastTimerLock)
+            {
+                _broadcastTimer ??= new Timer(_ => FlushSeriesBroadcasts(), null, Timeout.Infinite, Timeout.Infinite);
+                _broadcastTimer.Change(BroadcastBatchDelayMs, Timeout.Infinite);
+            }
+        }
+
+        private void FlushSeriesBroadcasts()
+        {
+            // Reset first so anything queued while flushing schedules another flush.
+            Interlocked.Exchange(ref _broadcastScheduled, 0);
+
+            foreach (var seriesId in _pendingBroadcasts.Keys.ToList())
+            {
+                _pendingBroadcasts.TryRemove(seriesId, out _);
+
+                try
+                {
+                    BroadcastResourceChange(ModelAction.Updated, seriesId);
+                }
+                catch (ModelNotFoundException)
+                {
+                    // Deleted before the batch went out; the delete was broadcast already.
+                }
+                catch (Exception ex)
+                {
+                    // Never let this escape: an unhandled exception on a timer thread kills the process.
+                    BroadcastLogger.Warn(ex, "Failed to broadcast update for series {0}", seriesId);
+                }
             }
         }
     }

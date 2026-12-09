@@ -6,6 +6,7 @@ import {
   SET,
   UPDATE,
   UPDATE_ITEM,
+  UPDATE_ITEMS,
   UPDATE_SERVER_SIDE_COLLECTION } from 'Store/Actions/baseActions';
 import getSectionState from 'Utilities/State/getSectionState';
 import updateSectionState from 'Utilities/State/updateSectionState';
@@ -104,6 +105,66 @@ export default function createHandleActions(handlers, defaultState, section) {
       }
 
       return state;
+    },
+
+    // Apply many item updates with a single copy of the items array, so a burst of
+    // updates (e.g. series refresh on a large library) triggers one re-render, not one per item.
+    [UPDATE_ITEMS]: function(state, { payload }) {
+      const {
+        section: payloadSection,
+        updateOnly = false,
+        items: updates
+      } = payload;
+
+      const [baseSection] = payloadSection.split('.');
+
+      if (section !== baseSection || !updates || !updates.length) {
+        return state;
+      }
+
+      const newState = getSectionState(state, payloadSection);
+      const items = newState.items;
+      let itemMap = newState.itemMap ?? createItemMap(items);
+      let newItems = null;
+      let newItemMap = null;
+
+      updates.forEach((update) => {
+        const { id } = update;
+        const index = id in itemMap ? itemMap[id] : -1;
+
+        if (index >= 0) {
+          const item = (newItems ?? items)[index];
+          const newItem = { ...item, ...update };
+
+          if (_.isEqual(item, newItem)) {
+            return;
+          }
+
+          newItems = newItems ?? [...items];
+          newItems[index] = newItem;
+        } else if (!updateOnly) {
+          newItems = newItems ?? [...items];
+
+          if (!newItemMap) {
+            newItemMap = { ...itemMap };
+            itemMap = newItemMap;
+          }
+
+          newItemMap[id] = newItems.push({ ...update }) - 1;
+        }
+      });
+
+      if (!newItems) {
+        return state;
+      }
+
+      newState.items = newItems;
+
+      if (newItemMap) {
+        newState.itemMap = newItemMap;
+      }
+
+      return updateSectionState(state, payloadSection, newState);
     },
 
     [CLEAR_PENDING_CHANGES]: function(state, { payload }) {

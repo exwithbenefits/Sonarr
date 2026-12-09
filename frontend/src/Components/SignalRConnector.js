@@ -4,7 +4,7 @@ import { Component } from 'react';
 import { connect } from 'react-redux';
 import { createSelector } from 'reselect';
 import { setAppValue, setVersion } from 'Store/Actions/appActions';
-import { removeItem, update, updateItem } from 'Store/Actions/baseActions';
+import { removeItem, update, updateItem, updateItems } from 'Store/Actions/baseActions';
 import { fetchCommands, finishCommand, updateCommand } from 'Store/Actions/commandActions';
 import { fetchQueue, fetchQueueDetails } from 'Store/Actions/queueActions';
 import { fetchRootFolders } from 'Store/Actions/rootFolderActions';
@@ -45,6 +45,7 @@ const mapDispatchToProps = {
   dispatchSetVersion: setVersion,
   dispatchUpdate: update,
   dispatchUpdateItem: updateItem,
+  dispatchUpdateItems: updateItems,
   dispatchRemoveItem: removeItem,
   dispatchFetchHealth: fetchHealth,
   dispatchFetchQualityDefinitions: fetchQualityDefinitions,
@@ -55,6 +56,11 @@ const mapDispatchToProps = {
   dispatchFetchTags: fetchTags,
   dispatchFetchTagDetails: fetchTagDetails
 };
+
+// Series updates are collected and applied together at most this often. A scheduled
+// Refresh Series on a large library sends thousands of them; applying each one on its
+// own copies and re-sorts the whole series list and freezes the UI.
+const SERIES_UPDATE_BATCH_MS = 2000;
 
 function Logger(minimumLogLevel) {
   this.minimumLogLevel = minimumLogLevel;
@@ -96,6 +102,8 @@ class SignalRConnector extends Component {
     super(props, context);
 
     this.connection = null;
+    this.pendingSeriesUpdates = new Map();
+    this.seriesUpdateTimeout = null;
   }
 
   componentDidMount() {
@@ -126,6 +134,10 @@ class SignalRConnector extends Component {
   }
 
   componentWillUnmount() {
+    clearTimeout(this.seriesUpdateTimeout);
+    this.seriesUpdateTimeout = null;
+    this.pendingSeriesUpdates.clear();
+
     this.connection.stop();
     this.connection = null;
   }
@@ -259,12 +271,30 @@ class SignalRConnector extends Component {
     const section = 'series';
 
     if (action === 'updated') {
-      this.props.dispatchUpdateItem({ section, ...body.resource });
+      this.pendingSeriesUpdates.set(body.resource.id, body.resource);
 
-      repopulatePage('seriesUpdated');
+      if (!this.seriesUpdateTimeout) {
+        this.seriesUpdateTimeout = setTimeout(this.flushSeriesUpdates, SERIES_UPDATE_BATCH_MS);
+      }
     } else if (action === 'deleted') {
+      this.pendingSeriesUpdates.delete(body.resource.id);
       this.props.dispatchRemoveItem({ section, id: body.resource.id });
     }
+  };
+
+  flushSeriesUpdates = () => {
+    this.seriesUpdateTimeout = null;
+
+    if (!this.pendingSeriesUpdates.size) {
+      return;
+    }
+
+    const items = Array.from(this.pendingSeriesUpdates.values());
+    this.pendingSeriesUpdates.clear();
+
+    this.props.dispatchUpdateItems({ section: 'series', items });
+
+    repopulatePage('seriesUpdated');
   };
 
   handleQualitydefinition = () => {
