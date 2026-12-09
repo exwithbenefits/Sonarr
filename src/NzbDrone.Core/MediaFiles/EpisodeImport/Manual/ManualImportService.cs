@@ -159,10 +159,10 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                     ? Parser.Parser.ParseReleaseGroup(path)
                     : releaseGroup;
                 var finalQuality = quality.Quality == Quality.Unknown ? QualityParser.ParseQuality(path) : quality;
-                var finalLanguges =
-                    languages?.Count <= 1 && (languages?.SingleOrDefault() ?? Language.Unknown) == Language.Unknown
-                        ? languageParse
-                        : languages;
+                // Only treat languages as user-chosen when something other than Unknown was actually selected.
+                // Otherwise leave them to the aggregators below, which read the file's real audio tracks via MediaInfo.
+                var userSelectedLanguages = languages != null && languages.Any(l => l != Language.Unknown);
+                var finalLanguges = userSelectedLanguages ? languages : languageParse;
 
                 var localEpisode = new LocalEpisode();
                 localEpisode.Series = series;
@@ -191,9 +191,14 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                 localEpisode.Episodes = episodes;
                 localEpisode.ReleaseGroup = finalReleaseGroup;
                 localEpisode.Quality = finalQuality;
-                localEpisode.Languages = finalLanguges;
                 localEpisode.IndexerFlags = (IndexerFlags)indexerFlags;
                 localEpisode.ReleaseType = releaseType;
+
+                // Keep the languages Augment() detected from the file's audio tracks unless the user picked their own.
+                if (userSelectedLanguages)
+                {
+                    localEpisode.Languages = finalLanguges;
+                }
 
                 return MapItem(_importDecisionMaker.GetDecision(localEpisode, downloadClientItem), rootFolder, downloadId, null);
             }

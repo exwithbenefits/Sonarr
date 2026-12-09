@@ -39,6 +39,11 @@ namespace Sonarr.Api.V3.ManualImport
         {
             foreach (var item in items)
             {
+                // The client omits quality and languages for files it couldn't parse, but both are
+                // dereferenced here and in ReprocessItem. Treat them as unknown so they get parsed from the path.
+                item.Quality ??= new QualityModel(Quality.Unknown);
+                item.Languages ??= new List<Language>();
+
                 var processedItem = _manualImportService.ReprocessItem(item.Path, item.DownloadId, item.SeriesId, item.SeasonNumber, item.EpisodeIds ?? new List<int>(), item.ReleaseGroup, item.Quality, item.Languages, item.IndexerFlags, item.ReleaseType);
 
                 item.SeasonNumber = processedItem.SeasonNumber;

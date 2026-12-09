@@ -89,7 +89,25 @@ namespace NzbDrone.Core.Tv
 
             series.Title = seriesInfo.Title;
             series.Year = seriesInfo.Year;
-            series.TitleSlug = seriesInfo.TitleSlug;
+
+            // TitleSlug is unique in the database, and the metadata source can hand the same slug to two
+            // shows (a remake and its original, say). Taking it blindly fails the whole UPDATE, so the
+            // series never syncs again. Keep the slug we already have when the new one is taken.
+            if (series.TitleSlug != seriesInfo.TitleSlug)
+            {
+                var slugOwner = _seriesService.FindByTitleSlug(seriesInfo.TitleSlug);
+
+                if (slugOwner == null || slugOwner.Id == series.Id)
+                {
+                    series.TitleSlug = seriesInfo.TitleSlug;
+                }
+                else
+                {
+                    _logger.Warn("Keeping existing title slug '{0}' for '{1}' (tvdbid {2}); '{3}' is already used by '{4}' (tvdbid {5}).",
+                        series.TitleSlug, series.Title, series.TvdbId, seriesInfo.TitleSlug, slugOwner.Title, slugOwner.TvdbId);
+                }
+            }
+
             series.TvRageId = seriesInfo.TvRageId;
             series.TvMazeId = seriesInfo.TvMazeId;
             series.TmdbId = seriesInfo.TmdbId;

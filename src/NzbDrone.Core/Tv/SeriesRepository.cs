@@ -13,6 +13,7 @@ namespace NzbDrone.Core.Tv
         Series FindByTitle(string cleanTitle, int year);
         List<Series> FindByTitleInexact(string cleanTitle);
         Series FindByTvdbId(int tvdbId);
+        Series FindByTitleSlug(string titleSlug);
         Series FindByTvRageId(int tvRageId);
         Series FindByImdbId(string imdbId);
         Series FindByPath(string path);
@@ -67,6 +68,13 @@ namespace NzbDrone.Core.Tv
         public Series FindByTvdbId(int tvdbId)
         {
             return Query(s => s.TvdbId == tvdbId).SingleOrDefault();
+        }
+
+        public Series FindByTitleSlug(string titleSlug)
+        {
+            // FirstOrDefault, not SingleOrDefault: the unique index on TitleSlug may be relaxed to allow
+            // two shows that the metadata source gives the same slug, and this must not throw if it is.
+            return Query(s => s.TitleSlug == titleSlug).FirstOrDefault();
         }
 
         public Series FindByTvRageId(int tvRageId)
