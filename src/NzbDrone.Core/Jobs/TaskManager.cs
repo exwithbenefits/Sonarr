@@ -99,7 +99,7 @@ namespace NzbDrone.Core.Jobs
 
                     new ScheduledTask
                     {
-                        Interval = 12 * 60,
+                        Interval = GetSeriesRefreshInterval(),
                         TypeName = typeof(RefreshSeriesCommand).FullName
                     },
 
@@ -182,6 +182,23 @@ namespace NzbDrone.Core.Jobs
             return intervalMinutes * 60 * 24;
         }
 
+        private int GetSeriesRefreshInterval()
+        {
+            var hours = _configService.SeriesRefreshInterval;
+
+            if (hours < 12)
+            {
+                hours = 12;
+            }
+
+            if (hours > 24 * 30)
+            {
+                hours = 24 * 30;
+            }
+
+            return hours * 60;
+        }
+
         private int GetRssSyncInterval()
         {
             var interval = _configService.RssSyncInterval;
@@ -227,10 +244,14 @@ namespace NzbDrone.Core.Jobs
             var backup = _scheduledTaskRepository.GetDefinition(typeof(BackupCommand));
             backup.Interval = GetBackupInterval();
 
-            _scheduledTaskRepository.UpdateMany(new List<ScheduledTask> { rss, backup });
+            var refreshSeries = _scheduledTaskRepository.GetDefinition(typeof(RefreshSeriesCommand));
+            refreshSeries.Interval = GetSeriesRefreshInterval();
+
+            _scheduledTaskRepository.UpdateMany(new List<ScheduledTask> { rss, backup, refreshSeries });
 
             _cache.Find(rss.TypeName).Interval = rss.Interval;
             _cache.Find(backup.TypeName).Interval = backup.Interval;
+            _cache.Find(refreshSeries.TypeName).Interval = refreshSeries.Interval;
         }
     }
 }

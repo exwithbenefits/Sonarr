@@ -250,6 +250,15 @@ namespace NzbDrone.Core.Configuration
             set { SetValue("RescanAfterRefresh", value); }
         }
 
+        // Hours between scheduled "Refresh Series" runs. Stock Sonarr hardcodes 12; on very large
+        // libraries a full pass takes hours, so allow spacing it out.
+        public int SeriesRefreshInterval
+        {
+            get { return GetValueInt("SeriesRefreshInterval", 12); }
+
+            set { SetValue("SeriesRefreshInterval", value); }
+        }
+
         public EpisodeTitleRequiredType EpisodeTitleRequired
         {
             get { return GetValueEnum("EpisodeTitleRequired", EpisodeTitleRequiredType.Always); }

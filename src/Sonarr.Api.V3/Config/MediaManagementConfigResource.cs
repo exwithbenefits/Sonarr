@@ -16,6 +16,7 @@ namespace Sonarr.Api.V3.Config
         public bool DeleteEmptyFolders { get; set; }
         public FileDateType FileDate { get; set; }
         public RescanAfterRefreshType RescanAfterRefresh { get; set; }
+        public int SeriesRefreshInterval { get; set; }
 
         public bool SetPermissionsLinux { get; set; }
         public string ChmodFolder { get; set; }
@@ -46,6 +47,7 @@ namespace Sonarr.Api.V3.Config
                 DeleteEmptyFolders = model.DeleteEmptyFolders,
                 FileDate = model.FileDate,
                 RescanAfterRefresh = model.RescanAfterRefresh,
+                SeriesRefreshInterval = model.SeriesRefreshInterval,
 
                 SetPermissionsLinux = model.SetPermissionsLinux,
                 ChmodFolder = model.ChmodFolder,

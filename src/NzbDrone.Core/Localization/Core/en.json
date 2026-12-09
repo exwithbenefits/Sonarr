@@ -1885,6 +1885,8 @@
   "SeriesMonitoring": "Series Monitoring",
   "SeriesPremiere": "Series Premiere",
   "SeriesProgressBarText": "{episodeFileCount} / {episodeCount} (Total: {totalEpisodeCount}, Downloading: {downloadingCount})",
+  "SeriesRefreshInterval": "Series Refresh Interval",
+  "SeriesRefreshIntervalHelpText": "Hours between scheduled refreshes of series info (minimum 12). Large libraries may want this higher",
   "SeriesTitle": "Series Title",
   "SeriesTitleToExcludeHelpText": "The name of the series to exclude",
   "SeriesType": "Series Type",

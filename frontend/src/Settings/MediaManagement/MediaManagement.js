@@ -407,6 +407,24 @@ class MediaManagement extends Component {
                     advancedSettings={advancedSettings}
                     isAdvanced={true}
                   >
+                    <FormLabel>{translate('SeriesRefreshInterval')}</FormLabel>
+
+                    <FormInputGroup
+                      type={inputTypes.NUMBER}
+                      name="seriesRefreshInterval"
+                      min={12}
+                      max={720}
+                      unit="hours"
+                      helpText={translate('SeriesRefreshIntervalHelpText')}
+                      onChange={onInputChange}
+                      {...settings.seriesRefreshInterval}
+                    />
+                  </FormGroup>
+
+                  <FormGroup
+                    advancedSettings={advancedSettings}
+                    isAdvanced={true}
+                  >
                     <FormLabel>{translate('ChangeFileDate')}</FormLabel>
 
                     <FormInputGroup

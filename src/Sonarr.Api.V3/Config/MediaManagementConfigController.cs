@@ -22,6 +22,7 @@ namespace Sonarr.Api.V3.Config
             : base(configService)
         {
             SharedValidator.RuleFor(c => c.RecycleBinCleanupDays).GreaterThanOrEqualTo(0);
+            SharedValidator.RuleFor(c => c.SeriesRefreshInterval).InclusiveBetween(12, 720);
             SharedValidator.RuleFor(c => c.ChmodFolder).SetValidator(folderChmodValidator).When(c => !string.IsNullOrEmpty(c.ChmodFolder) && (OsInfo.IsLinux || OsInfo.IsOsx));
 
             SharedValidator.RuleFor(c => c.RecycleBin).IsValidPath()

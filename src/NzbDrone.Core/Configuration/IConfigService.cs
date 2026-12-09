@@ -40,6 +40,7 @@ namespace NzbDrone.Core.Configuration
         bool ImportExtraFiles { get; set; }
         string ExtraFileExtensions { get; set; }
         RescanAfterRefreshType RescanAfterRefresh { get; set; }
+        int SeriesRefreshInterval { get; set; }
         EpisodeTitleRequiredType EpisodeTitleRequired { get; set; }
 
         // Permissions (Media Management)
