@@ -2,61 +2,20 @@ import { push } from 'connected-react-router';
 import { connect } from 'react-redux';
 import { createSelector } from 'reselect';
 import createAllSeriesSelector from 'Store/Selectors/createAllSeriesSelector';
-import createDeepEqualSelector from 'Store/Selectors/createDeepEqualSelector';
 import createTagsSelector from 'Store/Selectors/createTagsSelector';
 import SeriesSearchInput from './SeriesSearchInput';
 
-function createCleanSeriesSelector() {
+// Only pass references through. Building the search list (and deep-comparing it) for 47k
+// series on every series update was expensive even when nobody was searching; the
+// component now builds it lazily when a search actually runs.
+function createMapStateToProps() {
   return createSelector(
     createAllSeriesSelector(),
     createTagsSelector(),
     (allSeries, allTags) => {
-      return allSeries.map((series) => {
-        const {
-          title,
-          titleSlug,
-          sortTitle,
-          images,
-          alternateTitles = [],
-          tvdbId,
-          tvMazeId,
-          imdbId,
-          tmdbId,
-          tags = []
-        } = series;
-
-        return {
-          title,
-          titleSlug,
-          sortTitle,
-          images,
-          alternateTitles,
-          tvdbId,
-          tvMazeId,
-          imdbId,
-          tmdbId,
-          firstCharacter: title.charAt(0).toLowerCase(),
-          tags: tags.reduce((acc, id) => {
-            const matchingTag = allTags.find((tag) => tag.id === id);
-
-            if (matchingTag) {
-              acc.push(matchingTag);
-            }
-
-            return acc;
-          }, [])
-        };
-      });
-    }
-  );
-}
-
-function createMapStateToProps() {
-  return createDeepEqualSelector(
-    createCleanSeriesSelector(),
-    (series) => {
       return {
-        series
+        allSeries,
+        allTags
       };
     }
   );

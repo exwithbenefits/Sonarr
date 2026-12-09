@@ -531,12 +531,22 @@ function getSaveAjaxOptions({ ajaxOptions, payload }) {
   return ajaxOptions;
 }
 
+const fetchAllSeries = createFetchHandler(section, '/series');
+
 //
 // Action Handlers
 
 export const actionHandlers = handleThunks({
 
-  [FETCH_SERIES]: createFetchHandler(section, '/series'),
+  // The full series list is huge on large libraries (120 MB / ~90 s for 47k series).
+  // Never start a second download while one is already running.
+  [FETCH_SERIES]: function(getState, payload, dispatch) {
+    if (getState().series.isFetching) {
+      return;
+    }
+
+    return fetchAllSeries(getState, payload, dispatch);
+  },
   [SAVE_SERIES]: createSaveProviderHandler(section, '/series', { getAjaxOptions: getSaveAjaxOptions }),
   [DELETE_SERIES]: createRemoveItemHandler(section, '/series'),
 

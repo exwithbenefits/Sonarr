@@ -13,6 +13,42 @@ import styles from './SeriesSearchInput.css';
 
 const ADD_NEW_TYPE = 'addNew';
 
+function getCleanSeries(allSeries, allTags) {
+  const tagMap = allTags.reduce((acc, tag) => {
+    acc[tag.id] = tag;
+    return acc;
+  }, {});
+
+  return allSeries.map((series) => {
+    const {
+      title,
+      titleSlug,
+      sortTitle,
+      images,
+      alternateTitles = [],
+      tvdbId,
+      tvMazeId,
+      imdbId,
+      tmdbId,
+      tags = []
+    } = series;
+
+    return {
+      title,
+      titleSlug,
+      sortTitle,
+      images,
+      alternateTitles,
+      tvdbId,
+      tvMazeId,
+      imdbId,
+      tmdbId,
+      firstCharacter: title.charAt(0).toLowerCase(),
+      tags: tags.map((id) => tagMap[id]).filter(Boolean)
+    };
+  });
+}
+
 class SeriesSearchInput extends Component {
 
   //
@@ -23,6 +59,9 @@ class SeriesSearchInput extends Component {
 
     this._autosuggest = null;
     this._worker = null;
+    this._cleanSeries = null;
+    this._cleanSeriesSource = null;
+    this._cleanSeriesTags = null;
 
     this.state = {
       value: '',
@@ -40,6 +79,19 @@ class SeriesSearchInput extends Component {
       this._worker.terminate();
       this._worker = null;
     }
+  }
+
+  // Built on demand and cached until the series list or tags change.
+  getSeries() {
+    const { allSeries, allTags } = this.props;
+
+    if (this._cleanSeriesSource !== allSeries || this._cleanSeriesTags !== allTags) {
+      this._cleanSeries = getCleanSeries(allSeries, allTags);
+      this._cleanSeriesSource = allSeries;
+      this._cleanSeriesTags = allTags;
+    }
+
+    return this._cleanSeries;
   }
 
   getWorker() {
@@ -203,7 +255,7 @@ class SeriesSearchInput extends Component {
     if (!requestLoading) {
       const payload = {
         value,
-        series: this.props.series
+        series: this.getSeries()
       };
 
       this.getWorker().postMessage(payload);
@@ -236,7 +288,7 @@ class SeriesSearchInput extends Component {
 
       const payload = {
         value: this.state.requestValue,
-        series: this.props.series
+        series: this.getSeries()
       };
 
       this.getWorker().postMessage(payload);
@@ -337,7 +389,8 @@ class SeriesSearchInput extends Component {
 }
 
 SeriesSearchInput.propTypes = {
-  series: PropTypes.arrayOf(PropTypes.object).isRequired,
+  allSeries: PropTypes.arrayOf(PropTypes.object).isRequired,
+  allTags: PropTypes.arrayOf(PropTypes.object).isRequired,
   onGoToSeries: PropTypes.func.isRequired,
   onGoToAddNewSeries: PropTypes.func.isRequired,
   bindShortcut: PropTypes.func.isRequired

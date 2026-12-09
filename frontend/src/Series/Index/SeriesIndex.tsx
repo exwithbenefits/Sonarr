@@ -103,8 +103,14 @@ const SeriesIndex = withScrollPosition((props: SeriesIndexProps) => {
   const [isSelectMode, setIsSelectMode] = useState(false);
 
   useEffect(() => {
-    dispatch(fetchSeries());
+    // The list is loaded once at startup and kept current via SignalR. Re-downloading it on
+    // every visit (120 MB on a 47k-series library) froze the UI while it was re-parsed.
+    if (!isPopulated) {
+      dispatch(fetchSeries());
+    }
+
     dispatch(fetchQueueDetails({ all: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
 
   const onRssSyncPress = useCallback(() => {
